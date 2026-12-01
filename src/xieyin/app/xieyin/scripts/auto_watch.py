@@ -211,7 +211,14 @@ class QbitClient:
         try:
             out = self._post("/api/v2/auth/login",
                              {"username": username, "password": password})
-            return out.strip() == b"Ok."
+            # qB >= 5.2：登录成功返回 204 空体（SID cookie 已在 CookieJar 里）
+            if out.strip() == b"Ok.":
+                return True
+            if out.strip():
+                return False
+            with self.opener.open(self.base + "/api/v2/app/version",
+                                  timeout=15) as r:
+                return r.status == 200
         except Exception:
             return False
 
