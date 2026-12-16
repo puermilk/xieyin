@@ -46,6 +46,7 @@
 | **STRM 支持** | `.strm` 流指针当媒体文件刮削，清理永不删它 | — |
 | 媒体体检 | 统计视频 / nfo / 图片，校验 nfo XML | 本地文件 |
 | 安全整理 | 只删广告视频/网页垃圾/孤儿 sidecar；平铺目录不误删；跳过下载中目录 | 本地文件 |
+| **手机 / 平板** | 响应式界面、底部标签栏、安全区适配，手机浏览器或“添加到主屏幕”直接使用 | — |
 | 网络自检 | DoH / JavBus / TMDB / 图床 / ffprobe / 目录 / 代理 | — |
 
 - 网页里选目录、点按钮即可运行，不用 SSH
@@ -134,7 +135,7 @@
 然后：
 
 ```bash
-appcenter-cli install-fpk /path/to/xieyin-2.1.3-x86.fpk   # 或 -arm.fpk
+appcenter-cli install-fpk /path/to/xieyin-2.1.4-x86.fpk   # 或 -arm.fpk
 ```
 
 ### 方式二：应用中心手动安装
@@ -142,6 +143,10 @@ appcenter-cli install-fpk /path/to/xieyin-2.1.3-x86.fpk   # 或 -arm.fpk
 应用中心 → 手动安装 → 选择对应架构的 `xieyin-*.fpk`。
 
 安装完成后桌面出现 **撷引** 图标，点开是网页，默认端口 **22668**。
+
+手机 / 平板与 NAS 在同一局域网时，用浏览器打开 `http://<NAS-IP>:22668` 即可：
+界面会自动切换为底部标签栏并适配安全区；iOS Safari 可「添加到主屏幕」，
+以全屏 App 方式使用。
 
 ### 环境要求
 
@@ -218,20 +223,20 @@ python3 tools/test_auto_watch.py
 python3 tools/test_media_ext.py
 
 # 打包：默认一次产出 x86 与 arm 两份（需要 python3 + tar/gzip）
-python3 tools/build_fpk.py 2.1.3
+python3 tools/build_fpk.py 2.1.4
 
 # 也可以只打一个架构
-python3 tools/build_fpk.py 2.1.3 --platform x86
-python3 tools/build_fpk.py 2.1.3 --platform arm
+python3 tools/build_fpk.py 2.1.4 --platform x86
+python3 tools/build_fpk.py 2.1.4 --platform arm
 ```
 
 产出：
 
 ```
-dist/xieyin-2.1.3-x86.fpk
-dist/xieyin-2.1.3-x86.fpk.sha256
-dist/xieyin-2.1.3-arm.fpk
-dist/xieyin-2.1.3-arm.fpk.sha256
+dist/xieyin-2.1.4-x86.fpk
+dist/xieyin-2.1.4-x86.fpk.sha256
+dist/xieyin-2.1.4-arm.fpk
+dist/xieyin-2.1.4-arm.fpk.sha256
 ```
 
 > app.tgz 多架构共用（代码里没有原生二进制），只有 manifest 的 `platform` 行不同。
@@ -240,7 +245,7 @@ dist/xieyin-2.1.3-arm.fpk.sha256
 
 ```bash
 python3 tools/make_icons.py
-python3 tools/build_fpk.py 2.1.3
+python3 tools/build_fpk.py 2.1.4
 ```
 
 ### 项目结构
