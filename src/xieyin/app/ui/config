@@ -2,13 +2,27 @@
     ".url": {
         "xieyin.Application": {
             "title": "撷引",
-            "desc": "番号 AV / TMDB 电影刮削 · 体检 · 清理（PT 保护）",
+            "desc": "番号 AV / TMDB 电影刮削 · 体检 · 清理",
             "icon": "images/icon_{0}.png",
-            "type": "url",
+            "type": "iframe",
             "protocol": "http",
-            "port": "22668",
-            "url": "/",
-            "allUsers": true
+            "port": "",
+            "url": "/app/xieyin/",
+            "allUsers": true,
+            "gatewaySocket": "app.sock",
+            "gatewayPrefix": "/app/xieyin",
+            "feature": {
+                "app": {
+                    "navigationStyle": "default",
+                    "navigationBarTextStyle": "white",
+                    "navigationBarBackgroundColor": "0A0A0C",
+                    "statusBarStyle": "default",
+                    "backgroundColor": "0A0A0C",
+                    "pageOrientation": "auto",
+                    "desktopMode": "false",
+                    "hideCopyLink": true
+                }
+            }
         }
     }
 }

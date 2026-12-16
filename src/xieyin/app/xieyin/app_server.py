@@ -28,14 +28,17 @@ import re
 import shlex
 import shutil
 import signal
+import socket
+import socketserver
 import subprocess
 import sys
 import threading
 import time
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
-VERSION = "2.1.4"
+VERSION = "2.1.5"
+GATEWAY_PREFIX = "/app/xieyin"
 APP_DIR = os.path.dirname(os.path.realpath(__file__))
 DATA_DIR = os.environ.get("XIEYIN_DATA") or os.path.join(APP_DIR, "data")
 CONF_PATH = os.path.join(DATA_DIR, "config.json")
@@ -954,7 +957,15 @@ class Handler(BaseHTTPRequestHandler):
     # -- GET ----------------------------------------------------------
     def do_GET(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
-        path = urllib.parse.unquote(parsed.path)
+        raw_path = urllib.parse.unquote(parsed.path)
+        if raw_path == GATEWAY_PREFIX:
+            q = ("?" + parsed.query) if parsed.query else ""
+            self.send_response(301)
+            self.send_header("Location", GATEWAY_PREFIX + "/" + q)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        path = raw_path[len(GATEWAY_PREFIX):] if raw_path.startswith(GATEWAY_PREFIX + "/") else raw_path
         qs = urllib.parse.parse_qs(parsed.query)
 
         if path in ("/", "/index.html"):
@@ -978,6 +989,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+        if path.startswith(GATEWAY_PREFIX + "/"):
+            path = path[len(GATEWAY_PREFIX):]
         if path == "/api/config":
             self._config_save()
         elif path == "/api/translate/test":
@@ -1184,6 +1197,18 @@ class Handler(BaseHTTPRequestHandler):
 
 # --------------------------------------------------------------------- main
 
+class UnixHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
+    """监听 Unix Socket，供飞牛统一网关（/app/xieyin）转发。"""
+
+    address_family = socket.AF_UNIX
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "unix"
+        self.server_port = 0
+
+
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "serve"
     conf = load_conf()
@@ -1211,19 +1236,74 @@ def main() -> int:
 
     httpd = ThreadingHTTPServer((bind, port), Handler)
     httpd.daemon_threads = True
-    log(f"撷引（xieyin） v{VERSION} 监听 {bind}:{port}，数据目录 {DATA_DIR}")
+    servers = [httpd]
+
+    socket_path = (os.environ.get("XIEYIN_SOCKET") or "").strip()
+    gateway_socket = ""
+    if socket_path:
+        try:
+            parent = os.path.dirname(socket_path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            if os.path.exists(socket_path):
+                os.unlink(socket_path)
+            unixd = UnixHTTPServer(socket_path, Handler)
+            unixd.daemon_threads = True
+            try:
+                os.chmod(socket_path, 0o666)
+            except OSError:
+                pass
+            servers.append(unixd)
+            gateway_socket = socket_path
+        except OSError as e:
+            log("统一网关 Socket 创建失败：%s" % e)
+
+    stop = threading.Event()
+
+    def _shutdown(signum, frame) -> None:
+        stop.set()
+
     try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
+        signal.signal(signal.SIGTERM, _shutdown)
+        signal.signal(signal.SIGINT, _shutdown)
+    except ValueError:
         pass
+
+    threads = [
+        threading.Thread(target=s.serve_forever, kwargs={"poll_interval": 0.4}, daemon=True)
+        for s in servers
+    ]
+    for t in threads:
+        t.start()
+
+    log(f"撷引（xieyin） v{VERSION} 监听 {bind}:{port}"
+        + (f"，网关 {GATEWAY_PREFIX}" if gateway_socket else "")
+        + f"，数据目录 {DATA_DIR}")
+    try:
+        while not stop.wait(0.5):
+            pass
     finally:
+        for s in servers:
+            try:
+                s.shutdown()
+            except Exception:
+                pass
+        for s in servers:
+            try:
+                s.server_close()
+            except Exception:
+                pass
+        if gateway_socket:
+            try:
+                os.unlink(gateway_socket)
+            except OSError:
+                pass
         if _watcher:
             _watcher.stop()
         with _jobs_lock:
             for j in _jobs:
                 if j.status == "running":
                     j.stop()
-        httpd.server_close()
     return 0
 
 

@@ -58,6 +58,14 @@ class MobileUITest(unittest.TestCase):
         self.assertIn(".btn{min-height:44px;padding:0 16px}", self.html)
         self.assertIn("prefers-reduced-motion:reduce", self.html)
 
+    def test_gateway_uses_relative_assets(self):
+        # 飞牛网关前缀 /app/xieyin：页面内资源与 API 不能写死根路径
+        self.assertIn("API_BASE", self.html)
+        self.assertIn("fetch(API_BASE + path", self.html)
+        self.assertNotIn('href="/icon.png"', self.html)
+        self.assertNotIn('src="/icon.png"', self.html)
+        self.assertNotIn('fetch("/api', self.html)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

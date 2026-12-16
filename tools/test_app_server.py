@@ -100,10 +100,6 @@ class VolumeRootsTest(unittest.TestCase):
         self.assertIn("/vol3/1000/AV", paths)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-
 class CoverSyncHookTest(unittest.TestCase):
     """1.8.1：刮削成功后自动同步封面缓存（不删库）；删库重建不再自动触发。"""
 
@@ -156,3 +152,104 @@ class CoverSyncHookTest(unittest.TestCase):
                                side_effect=RuntimeError("boom")):
             j._after_success()          # 不得冒泡
         self.assertTrue(any("WARN" in x and "boom" in x for x in j.lines))
+
+
+class GatewayTest(unittest.TestCase):
+    """飞牛统一网关：/app/xieyin 前缀 + Unix Socket。"""
+
+    def test_prefix_constant(self):
+        self.assertEqual(a.GATEWAY_PREFIX, "/app/xieyin")
+
+    def test_ui_config_uses_iframe_gateway(self):
+        import json
+        ui = os.path.join(HERE, "..", "src", "xieyin", "app", "ui", "config")
+        with open(ui, encoding="utf-8") as f:
+            entry = json.load(f)[".url"]["xieyin.Application"]
+        self.assertEqual(entry["type"], "iframe")
+        self.assertEqual(entry["gatewayPrefix"], "/app/xieyin")
+        self.assertEqual(entry["gatewaySocket"], "app.sock")
+        self.assertEqual(entry["url"], "/app/xieyin/")
+        self.assertIn("app", entry["feature"])
+
+    def test_gateway_paths_over_tcp(self):
+        import threading
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), a.Handler)
+        httpd.daemon_threads = True
+        th = threading.Thread(target=httpd.serve_forever, daemon=True)
+        th.start()
+        base = "http://127.0.0.1:%d" % httpd.server_address[1]
+        try:
+            with urllib.request.urlopen(base + "/app/xieyin/api/status") as r:
+                self.assertEqual(r.status, 200)
+                self.assertIn(b'"ok": true', r.read())
+
+            # 页面与静态资源同样走前缀
+            with urllib.request.urlopen(base + "/app/xieyin/") as r:
+                html = r.read()
+            self.assertIn(b"tabbar", html)
+            self.assertIn(b"API_BASE", html)
+            with urllib.request.urlopen(base + "/app/xieyin/icon.png") as r:
+                self.assertEqual(r.headers.get("Content-Type"), "image/png")
+
+            # 无尾斜杠重定向，保留查询串
+            class _NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, *args, **kwargs):
+                    return None
+
+            opener = urllib.request.build_opener(_NoRedirect)
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                opener.open(base + "/app/xieyin?x=1")
+            self.assertEqual(cm.exception.code, 301)
+            self.assertEqual(cm.exception.headers["Location"], "/app/xieyin/?x=1")
+
+            # POST 同样剥前缀（tcache 清空是幂等的）
+            req = urllib.request.Request(base + "/app/xieyin/api/tcache",
+                                         data=b"{}", method="POST",
+                                         headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req) as r:
+                self.assertEqual(r.status, 200)
+                self.assertIn(b'"ok": true', r.read())
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_unix_socket_serves_gateway(self):
+        import socket
+        import tempfile
+        import threading
+
+        path = os.path.join(tempfile.mkdtemp(prefix="xieyin-sock-"), "app.sock")
+        srv = a.UnixHTTPServer(path, a.Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            cli = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            cli.settimeout(5)
+            cli.connect(path)
+            cli.sendall(b"GET /app/xieyin/api/status HTTP/1.1\r\nHost: localhost\r\n"
+                        b"Connection: close\r\n\r\n")
+            data = b""
+            while True:
+                chunk = cli.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+            cli.close()
+            head, _, body = data.partition(b"\r\n\r\n")
+            self.assertIn(b" 200 ", head.split(b"\r\n", 1)[0])
+            self.assertIn(b'"ok": true', body)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

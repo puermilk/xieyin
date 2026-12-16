@@ -1,5 +1,19 @@
 # 更新日志
 
+## 2.1.5 — 2026-12-16
+
+**接入飞牛统一网关：手机飞牛 App 内直接打开，远程访问也能用。**
+
+- **应用入口**：`ui/config` 改为飞牛内置 WebUI 容器（`type: iframe` + `feature.app`），
+  手机飞牛 App 的「全部应用」里点「撷引」直接在 App 内打开，不再跳到外部浏览器
+- **统一网关**：加入 `/app/xieyin` + Unix Socket（`/var/apps/xieyin/target/app.sock`），
+  由飞牛网关转发；手机不在同一局域网、走飞牛远程访问时也能打开，无需端口映射
+- **相对路径**：前端 API、图标与日志下载自动识别 `/app/xieyin` 前缀；
+  局域网直连 `http://<NAS-IP>:22668` 仍然可用
+- **服务端**：同时监听 TCP 与 Unix Socket；收到 SIGTERM 优雅退出并清理 socket 文件
+- **测试**：补回 `test_app_server.py` 中因提前 `unittest.main()` 而从未执行的封面同步用例；
+  新增网关前缀、无尾斜杠重定向、静态资源与 Unix Socket 测试
+
 ## 2.1.4 — 2026-12-16
 
 **手机 / 平板界面重做：Apple 设计语言，功能与刮削逻辑不变。**

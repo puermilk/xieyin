@@ -16,6 +16,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=$DIR
 Environment=XIEYIN_DATA=$DIR/data
+Environment=XIEYIN_SOCKET=/var/apps/xieyin/target/app.sock
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/python3 $DIR/app_server.py serve
 Restart=always

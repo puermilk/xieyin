@@ -10,8 +10,8 @@
 <meta name="apple-mobile-web-app-title" content="撷引">
 <meta name="format-detection" content="telephone=no">
 <title>撷引 · 媒体元信息刮削</title>
-<link rel="icon" type="image/png" href="/icon.png">
-<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <style>
 :root{
   color-scheme:dark;
@@ -237,7 +237,7 @@ footer{padding:14px 0 22px;color:var(--text3);font-size:11.5px;line-height:1.8}
 </style>
 </head>
 <body>
-<header class="top"><div class="brand"><img src="/icon.png" alt=""><b>撷引</b><span>媒体元信息刮削</span></div><div class="sp"></div><span id="srvInfo" class="badge"><span class="dot"></span>连接中</span><button class="btn sm" id="themeBtn">主题</button></header>
+<header class="top"><div class="brand"><img src="icon.png" alt=""><b>撷引</b><span>媒体元信息刮削</span></div><div class="sp"></div><span id="srvInfo" class="badge"><span class="dot"></span>连接中</span><button class="btn sm" id="themeBtn">主题</button></header>
 <div class="shell">
 <aside class="side" aria-label="主导航">
   <button class="nav-item on" data-route="workbench" type="button"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg><span>工作台</span></button>
@@ -394,6 +394,11 @@ var S = {
 };
 function $(id){ return document.getElementById(id); }
 function $$(sel){ return Array.prototype.slice.call(document.querySelectorAll(sel)); }
+/* 飞牛统一网关下页面在 /app/xieyin/，API 需带同样的前缀；局域网直连时为空。 */
+var API_BASE = (function(){
+  var p = location.pathname || "/";
+  return p.replace(/\/(?:index\.html)?$/, "");
+})();
 function esc(s){
   return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){
     return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];
@@ -401,7 +406,7 @@ function esc(s){
 }
 function api(path, opts){
   opts = opts || {};
-  return fetch(path, Object.assign({headers:{"Content-Type":"application/json"}}, opts))
+  return fetch(API_BASE + path, Object.assign({headers:{"Content-Type":"application/json"}}, opts))
     .then(function(r){
       return r.json().catch(function(){ return null; }).then(function(d){
         if (!r.ok || (d && d.ok === false)) throw new Error((d && d.error) || ("HTTP " + r.status));
@@ -690,7 +695,7 @@ $("stop").onclick = function(){
 };
 $("clearLog").onclick = function(){ $("log").innerHTML = ""; S.logLines = []; };
 $("download").onclick = function(){
-  if (S.curJob) window.location.href = "/api/jobs/" + encodeURIComponent(S.curJob.id) + "/log";
+  if (S.curJob) window.location.href = API_BASE + "/api/jobs/" + encodeURIComponent(S.curJob.id) + "/log";
 };
 
 /* ---- 高危确认弹窗（统一入口） ---- */
