@@ -5,11 +5,11 @@
 #       1) 每个影片文件夹只保留最大的视频（需 >100M，否则整目录跳过）
 #       2) 文件名去掉 @ 之前的域名前缀：example.com@ABC-123.mp4 -> ABC-123.mp4
 #       3) 删除被删视频留下的同名 NFO/封面/演员图，以及广告名 NFO
-#       PT 保护：检测到 @GROUP 做种文件 / *.torrent 时拒绝执行，绝不改名或删除
-#       .strm 保护：流指针文件无条件不删、不改名（删了 STRM 库就废了）
+#       PT/做种保护：已取消（不按种子列表、*.torrent 或 @GROUP 拦截、跳过或限制改名）
+#       基本保护：.strm 流指针无条件不删不改名；含视频 .part/.!qB/.aria2 的下载中目录整目录跳过
 # 用法：clean_qh.sh dry   (只打印清单，不改动)
 #       clean_qh.sh run   (真正执行)
-# 环境：XIEYIN_PT_GUARD=1|0         PT 保护开关（默认 1）
+# 环境：XIEYIN_PT_GUARD 已废弃，设置任何值都会被忽略
 #       XIEYIN_KEEP_SIDECARS=1|0    保留 nfo/图片/字幕等非视频文件（默认 1）
 #       XIEYIN_CLEAN_ORPHANS=1|0    清理广告名孤儿 NFO/图片（默认 1）
 #       XIEYIN_MIN_MAIN=100M        小于该体积的目录视为无主视频，整目录跳过（默认 100M）
@@ -21,7 +21,6 @@ MODE="${1:-dry}"
 MIN_MAIN="${XIEYIN_MIN_MAIN:-100M}"   # 小于这个体积的目录视为没有主视频，整目录跳过
 MIN_MAIN="${MIN_MAIN#+}"
 MAXPASS=6
-PT_GUARD="${XIEYIN_PT_GUARD:-1}"
 KEEP_SIDECARS="${XIEYIN_KEEP_SIDECARS:-1}"
 CLEAN_ORPHANS="${XIEYIN_CLEAN_ORPHANS:-1}"
 
@@ -29,6 +28,9 @@ R_DEL=0; R_KEEP=0; R_REN=0; R_ORPHAN=0; R_JUNK=0; R_SKIP=0
 
 [ -d "$BASE" ] || { echo "目录不存在: $BASE"; exit 1; }
 cd "$BASE" || exit 1
+BASE="$(pwd -P)"
+
+declare -A SKIP_DIR=()
 
 is_video() {
   case "${1,,}" in
@@ -54,7 +56,9 @@ is_junk() {
     *.html|*.htm|*.mhtml|*.mht|*.url|*.webloc|*.lnk) return 0 ;;
     # 旧版翻译/演员整理生成的 NFO 备份，统一清掉
     *.nfo.bak|*.nfo.bak-*|*.bak-retranslate|*.bak-actor|*.bak-thumb|*.bak-zh) return 0 ;;
-    *.txt|*.part) is_ad_name "$b" && return 0 ;;
+    # 走到这里说明所在目录没有正在下载的视频 .part，残留的 l_l.jpg.part 等临时文件直接清掉
+    *.part) return 0 ;;
+    *.txt) is_ad_name "$b" && return 0 ;;
   esac
   return 1
 }
@@ -64,7 +68,7 @@ is_ad_name() {
   local n="${1//[[:space:]]/}"
   n="${n//$'\u3000'/}"
   case "${n,,}" in
-    *直播*|*情報*|*情报*|*最新*|*地址*|*网址*|*網址*|*聚合*|*福利*|*广告*|*廣告*|*获取*|*獲取*|*社区*|*社區*|*下載*|*下载*|*永久*|*备用*|*備用*|*发布*|*發布*) return 0 ;;
+    *直播*|*情報*|*情报*|*最新*|*地址*|*网址*|*網址*|*聚合*|*福利*|*广告*|*廣告*|*获取*|*獲取*|*社区*|*社區*|*下載*|*下载*|*永久*|*备用*|*備用*|*发布*|*發布*|*推荐*|*推薦*|*苍老师*|*蒼老師*|*老司机*|*老司機*) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -95,42 +99,14 @@ is_title_folder() {
 # 正在下载/做种的目录不动：qBittorrent 的 .part / .!qB，aria2 的 .aria2。
 # 否则改名/删广告会让 qBittorrent 找不到文件，甚至把正片重新标成 .part。
 has_active_download() {
-  find "$1" -maxdepth 1 -type f \( -name '*.part' -o -name '*.!qB' -o -name '*.aria2' \) \
-    -print -quit 2>/dev/null | grep -q .
-}
-
-# PT 发布名：xxx@GROUP / xxx@GROUP-10bit / xxx@GROUP（@ 在名字末尾，忽略扩展名）
-# 域名前缀形式 example.com@ABC-123.mp4 不算 PT。
-# 只有干净的短后缀才当扩展名剥离，避免把 Movie.2024.1080p@GROUP 的 @GROUP 吃掉。
-is_pt_name() {
-  local b stem ext pre
-  b=$(basename -- "$1")
-  stem="$b"
-  ext="${b##*.}"
-  if [ "$ext" != "$b" ] && [[ "$ext" =~ ^[A-Za-z0-9]{1,5}$ ]]; then
-    stem="${b%.*}"
-  fi
-  [[ "$stem" == *@* ]] || return 1
-  pre="${stem%%@*}"
-  if is_domain_prefix "$pre"; then
-    return 1
-  fi
-  [[ "$stem" =~ @[A-Za-z][A-Za-z0-9_-]{0,19}$ ]]
-}
-
-# 找到第一个 PT 特征就返回，避免在大目录上把所有文件都扫完
-detect_pt() {
-  local root="$1" f
-  while IFS= read -r -d '' f; do
-    printf '%s\n' "$f"
-    return 0
-  done < <(find "$root" -type f -name '*.torrent' -print0 2>/dev/null)
-  while IFS= read -r -d '' f; do
-    if is_pt_name "$f"; then
-      printf '%s\n' "$f"
-      return 0
-    fi
-  done < <(find "$root" \( -type f -o -type d \) -name '*@*' -print0 2>/dev/null)
+  local p b
+  while IFS= read -r -d '' p; do
+    b="${p##*/}"
+    case "${b,,}" in
+      *.mp4.part|*.mkv.part|*.avi.part|*.mov.part|*.wmv.part|*.flv.part|*.m4v.part|\
+      *.mpg.part|*.mpeg.part|*.ts.part|*.webm.part|*.rmvb.part|*.iso.part|*.!qb|*.aria2) return 0 ;;
+    esac
+  done < <(find "$1" -maxdepth 1 -type f \( -name '*.part' -o -name '*.!qB' -o -name '*.aria2' \) -print0 2>/dev/null)
   return 1
 }
 
@@ -163,11 +139,11 @@ pass_cleanup() {
 
   [ -d "$root" ] || { echo "   (目录不存在: $root)"; return; }
 
-  # 回收站：里面的文件都是待清理的，全部删除，不再挑「最大视频」。
+  # 回收站：里面的文件都是待清理的，不再挑「最大视频」；但仍跳过 STRM。
   if [ "$recycle" = "1" ]; then
     while IFS= read -r -d '' f; do
-      # 即使文件被丢进回收站，.strm 也保留：它只是流指针，删了库就废了
-      is_strm "$f" || delfiles+=("$f")
+      is_strm "$f" && continue
+      delfiles+=("$f")
     done < <(find "$root" -type f -print0 | sort -z)
     R_DEL=${#delfiles[@]}
     echo "--- [$root] 回收站待删 $R_DEL 个文件"
@@ -188,6 +164,7 @@ pass_cleanup() {
   for d in "${!dirs[@]}"; do
     if has_active_download "$d"; then
       R_SKIP=$((R_SKIP+1))
+      SKIP_DIR["$d"]=1
       skipdirs+=("$d（下载中）")
       continue
     fi
@@ -207,6 +184,10 @@ pass_cleanup() {
 
   while IFS= read -r -d '' f; do
     d=$(dirname -- "$f")
+    # 下载中目录整目录不动（含 .url/.txt 广告，避免改坏下载任务目录）
+    if [ -n "${SKIP_DIR[$d]:-}" ]; then
+      continue
+    fi
     if [ "${keep[$d]:-}" = "$f" ]; then
       R_KEEP=$((R_KEEP+1))
       continue
@@ -318,12 +299,10 @@ pass_rename() {
   local f b pre post new
   R_REN=0
   while IFS= read -r -d '' f; do
-    # 下载中的目录不动，避免破坏 qBittorrent 做种
+    # 正在下载中的目录不动
     has_active_download "$(dirname -- "$f")" && continue
     # .strm 绝不改名：改了就和它的 nfo/图片对不上
     is_strm "$f" && continue
-    # 第二道保险：PT 发布名绝不改名
-    is_pt_name "$f" && continue
     b=$(basename -- "$f")
     case "$b" in
       *@*)
@@ -378,19 +357,7 @@ prune_empty() {
 
 echo "=========== 模式: $MODE ==========="
 echo "目录: $BASE"
-echo "PT 保护: $([ "$PT_GUARD" = "1" ] && echo 开启 || echo 关闭)   保留非视频文件: $([ "$KEEP_SIDECARS" = "1" ] && echo 是 || echo 否)   清理广告孤儿: $([ "$CLEAN_ORPHANS" = "1" ] && echo 是 || echo 否)"
-
-if [ "$PT_GUARD" = "1" ]; then
-  HIT=$(detect_pt "$BASE" || true)
-  if [ -n "$HIT" ]; then
-    echo
-    echo "!! 检测到 PT 做种文件：$HIT"
-    echo "!! 为避免破坏做种（改名/删除都会让 PT 校验失败），本次清理已中止。"
-    echo "!! 没有改动任何文件。确认不是 PT 目录、或已停止做种后，"
-    echo "!! 可设置 XIEYIN_PT_GUARD=0 再执行。"
-    exit 2
-  fi
-fi
+echo "PT 保护: 已取消   保留非视频文件: $([ "$KEEP_SIDECARS" = "1" ] && echo 是 || echo 否)   清理广告孤儿: $([ "$CLEAN_ORPHANS" = "1" ] && echo 是 || echo 否)"
 
 echo "=========== 第 1 轮：清理影片文件夹 ==========="
 pass_cleanup "$BASE" 0

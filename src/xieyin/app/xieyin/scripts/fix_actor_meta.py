@@ -127,7 +127,7 @@ def main() -> int:
     for dp, dns, fns in os.walk(args.root):
         dns[:] = [d for d in dns if d != "#recycle"]
         for f in sorted(fns):
-            if f.lower().endswith(".nfo"):
+            if f.lower().endswith(".nfo") and not media_ext.is_ad_name(f):
                 nfo_files.append(os.path.join(dp, f))
     if args.limit:
         nfo_files = nfo_files[:args.limit]

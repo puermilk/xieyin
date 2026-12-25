@@ -94,29 +94,30 @@
 
 
 
-## PT 安全：默认不破坏做种文件
+## 文件清理与刮削边界
 
-这是本项目的重点设计，默认配置就是安全配置。
+### 清理（PT/做种保护已取消）
 
-### 清理
-
-- 扫描到 `xxx@GROUP`、`xxx@GROUP-10bit` 这类做种文件/目录，或目录里有 `*.torrent`
-- **直接中止，不改名、不删除**，任务状态显示「已阻止」
-- 只对 `example.com@ABC-123.mp4` 这种**域名前缀**形式做去前缀
-- `Movie.2024.1080p@GROUP.mkv` 会被识别为 PT 发布名，绝不改名
-- 默认只删除多余**视频**；nfo / 图片 / 字幕等附属文件保留
-- 只有手动关闭「PT 保护」并输入 `CLEAN` 才会清理 PT 目录——不建议
+- **不再识别或避让 PT / 做种文件**：不按 `@GROUP`、`*.torrent` 或下载器 `BT_backup` 跳过、拦截或中止清理。
+- 只去掉 `example.com@ABC-123.mp4` 这类**域名前缀**；`Movie.2024.1080p@GROUP.mkv` 的 `@GROUP` 不会被去掉。
+- 删除广告名小视频、标题文件夹里小于主视频 20% 的附属视频、网页/广告垃圾与广告孤儿 NFO/图片。
+- 保留 nfo / 图片 / 字幕等附属文件（被删视频的同名附属文件会一并清掉）。
+- **仅保留两项基础安全限制**：`.strm` 永不删除/改名；含视频 `.part` / `.!qB` / `.aria2` 的下载中目录整目录跳过。
+- 由于做种文件同样会被清理/改名，删除或改名后可能导致种子校验缺文件或重新下载。执行前请先「预览」，需要时自行备份。
 
 ### 刮削
 
-- 只新增 `.nfo` 和图片
-- 不改视频文件名、不删视频
-- **不覆盖已有图片**：PT 种子里如果有同名 `poster.jpg` / `fanart.jpg`，保持原样
-- 已有 nfo 默认跳过；只有勾选「强制重刮」才重写 nfo
-
-> PT 保护的目的是避免误操作，不是绝对保证。清理前仍建议先「预览」，重要数据请自行备份。
+- 只新增 `.nfo` 和图片，不改视频文件名、不删视频；正片仍是 `.part` 的目录不刮。
+- 默认**不覆盖已有图片**（勾选「覆盖图片」除外）。
+- 已有 nfo 默认跳过；只有勾选「强制重刮」才重写 nfo；广告名小视频不作为刮削对象。
 
 ---
+
+## 推荐翻译模型
+
+- 默认/推荐使用 **`deepseek-v4.1-flash`**（页面「预设 / 使用推荐」一键应用，参数 1600 tokens / 温度 0.3）。
+- 内置预填多轮上下文与拒答 nudge 重试，针对上游网关对敏感片名单轮拦截做了适配；重试仍拒答会自动回退 Bing，不把拒答文案写入 NFO。
+- 接口走任意 OpenAI 兼容 `/chat/completions` 即可；搭配本地 [Agent2API](https://github.com/aimod-cc/agent2api)（3065 `/v1`）时，确认所选模型 ID 在网关可用列表内。
 
 ## 安装
 
@@ -135,7 +136,7 @@
 然后：
 
 ```bash
-appcenter-cli install-fpk /path/to/xieyin-2.1.5-x86.fpk   # 或 -arm.fpk
+appcenter-cli install-fpk /path/to/xieyin-2.1.8-x86.fpk   # 或 -arm.fpk
 ```
 
 ### 方式二：应用中心手动安装
@@ -226,20 +227,20 @@ python3 tools/test_auto_watch.py
 python3 tools/test_media_ext.py
 
 # 打包：默认一次产出 x86 与 arm 两份（需要 python3 + tar/gzip）
-python3 tools/build_fpk.py 2.1.5
+python3 tools/build_fpk.py 2.1.8
 
 # 也可以只打一个架构
-python3 tools/build_fpk.py 2.1.5 --platform x86
-python3 tools/build_fpk.py 2.1.5 --platform arm
+python3 tools/build_fpk.py 2.1.8 --platform x86
+python3 tools/build_fpk.py 2.1.8 --platform arm
 ```
 
 产出：
 
 ```
-dist/xieyin-2.1.5-x86.fpk
-dist/xieyin-2.1.5-x86.fpk.sha256
-dist/xieyin-2.1.5-arm.fpk
-dist/xieyin-2.1.5-arm.fpk.sha256
+dist/xieyin-2.1.8-x86.fpk
+dist/xieyin-2.1.8-x86.fpk.sha256
+dist/xieyin-2.1.8-arm.fpk
+dist/xieyin-2.1.8-arm.fpk.sha256
 ```
 
 > app.tgz 多架构共用（代码里没有原生二进制），只有 manifest 的 `platform` 行不同。
@@ -248,7 +249,7 @@ dist/xieyin-2.1.5-arm.fpk.sha256
 
 ```bash
 python3 tools/make_icons.py
-python3 tools/build_fpk.py 2.1.5
+python3 tools/build_fpk.py 2.1.8
 ```
 
 ### 项目结构

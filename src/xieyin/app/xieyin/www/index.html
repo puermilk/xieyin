@@ -256,7 +256,7 @@ footer{padding:14px 0 22px;color:var(--text3);font-size:11.5px;line-height:1.8}
     <h2>三步开刮</h2>
     <div class="row"><span class="badge run">1</span><input class="grow" id="root" placeholder="媒体目录，如 /vol1/1000/Media" spellcheck="false"><button class="btn" id="browse">选择目录</button><button class="btn" id="saveRoot">设为默认</button></div>
     <div class="row" id="rootChips"></div>
-    <div class="row"><span class="badge run">2</span><label class="ck"><input type="checkbox" id="quickPlotZh" checked>标题/简介翻译</label><select id="quickPreset" style="width:235px"><option value="local-glm">本地 GLM-5.3-Flash（推荐）</option><option value="local-ds">本地 DeepSeek-V4-Pro</option><option value="opencode">OpenCode Go DeepSeek</option><option value="bing">Bing 免费直译</option><option value="custom">自定义（沿用当前）</option></select><span class="muted" id="quickModel"></span></div>
+    <div class="row"><span class="badge run">2</span><label class="ck"><input type="checkbox" id="quickPlotZh" checked>标题/简介翻译</label><select id="quickPreset" style="width:235px"><option value="local-ds">本地 DeepSeek-V4.1-Flash（推荐）</option><option value="local-glm">本地 GLM-5.3-Flash</option><option value="opencode">OpenCode Go DeepSeek</option><option value="bing">Bing 免费直译</option><option value="custom">自定义（沿用当前）</option></select><span class="muted" id="quickModel"></span></div>
     <div class="row" style="padding-left:30px"><label class="ck"><input type="checkbox" id="quickActorSync">演员整理（补头像 / 合并重名 / 回写 NFO）</label><span class="muted">勾选后刮削完成自动执行</span></div>
     <div class="row"><span class="badge">3</span><label class="ck"><input type="checkbox" id="quickCopyEnabled">按番号复制到</label><input class="grow" id="quickCopyRoot" placeholder="/vol1/1000/整理输出（可留空）" spellcheck="false"></div>
     <div class="row"><button class="btn primary" id="quickSaveStart">保存并开始刮削</button><button class="btn" data-jav="dry">试运行</button><button class="btn" data-quick="scan">扫描</button><button class="btn" data-quick="check">体检</button><span class="muted">保存后按这套配置直接开跑</span></div>
@@ -280,8 +280,8 @@ footer{padding:14px 0 22px;color:var(--text3);font-size:11.5px;line-height:1.8}
   <div class="page-head"><h1>翻译</h1><p>标题像海报，简介像预告</p></div>
   <div class="card">
     <h2>翻译设置</h2>
-    <div class="row"><label class="muted" style="width:64px">预设</label><select id="cfgPreset" class="grow"><option value="local-glm">本地 GLM-5.3-Flash（推荐）</option><option value="local-ds">本地 DeepSeek-V4-Pro（更稳）</option><option value="opencode">OpenCode Go DeepSeek V4 Pro</option><option value="bing">Bing 免费直译</option><option value="custom">自定义</option></select><button class="btn sm" id="llmRecommend">使用推荐</button></div>
-    <div class="muted">GLM-5.3-Flash 快；关系复杂、长标题用 DeepSeek-V4-Pro。默认 1600 tokens / 0.7。推荐部署 <a href="https://github.com/aimod-cc/agent2api" target="_blank" rel="noreferrer">Agent2API</a>（本机 3065 /v1）。</div>
+    <div class="row"><label class="muted" style="width:64px">预设</label><select id="cfgPreset" class="grow"><option value="local-ds">本地 DeepSeek-V4.1-Flash（推荐）</option><option value="local-glm">本地 GLM-5.3-Flash</option><option value="opencode">OpenCode Go DeepSeek V4 Pro</option><option value="bing">Bing 免费直译</option><option value="custom">自定义</option></select><button class="btn sm" id="llmRecommend">使用推荐</button></div>
+    <div class="muted">推荐 <b>deepseek-v4.1-flash</b>：内置预填多轮 + 拒答重试，对成人题材标题更稳、拒答少。默认 1600 tokens / 0.3，需模型网关在可用列表里提供该 ID。推荐部署 <a href="https://github.com/aimod-cc/agent2api" target="_blank" rel="noreferrer">Agent2API</a>（本机 3065 /v1）。</div>
     <div class="row"><label class="ck"><input type="checkbox" id="cfgPlotZh">日文标题/简介翻译成中文</label><label class="muted">方式</label><select id="cfgTranslateProvider" style="width:190px"><option value="auto">自动（短句 Bing / 长句 LLM）</option><option value="bing">只用 Bing</option><option value="llm">只用 LLM</option></select><input id="cfgTranslateModel" placeholder="LLM 模型" style="width:190px" spellcheck="false"></div>
     <div class="muted">标题 18~45 字；简介 140~220 字。简介过短、残留日文或拒答会重试一次，仍不合格才回退中文标题。</div>
     <details class="fold"><summary>接口与高级参数</summary><div class="body">
@@ -326,10 +326,10 @@ footer{padding:14px 0 22px;color:var(--text3);font-size:11.5px;line-height:1.8}
   </div>
   <div class="card">
     <h2>文件整理</h2>
-    <div class="desc" id="cleanDesc">每个影片文件夹只保留最大的视频；删除广告视频、网页/广告 txt、被删视频留下的孤儿 NFO/图片，并去掉文件名里的域名前缀。</div>
+    <div class="desc" id="cleanDesc">删除广告小视频、网页/广告垃圾、被删视频留下的孤儿 NFO/图片，并去掉域名前缀；执行后按飞牛同步设置自动扫描并写入飞牛影视。</div>
     <div class="row"><span class="badge run">目录</span><input class="grow" id="cleanRoot" placeholder="要整理的文件夹，如 /vol1/1000/Media" spellcheck="false"><button class="btn" id="cleanBrowse">选择文件夹</button><button class="btn" id="cleanUseRoot">用当前目录</button></div>
     <div class="muted">留空 = 使用工作台当前目录。指定后只整理这个文件夹，不动其它目录。</div>
-    <div id="cleanPtWarn" class="errbox">整理会删除、移动、重命名文件，不可恢复。做种目录会自动跳过；没有主视频的目录整目录跳过，避免误删小体积正片。</div>
+    <div id="cleanPtWarn" class="errbox">PT/做种保护已取消：做种文件、`@GROUP` 目录、`.torrent` 不再拦截或跳过，种子自带的广告小视频也会被清理。若文件仍在种子任务中，删除/改名可能导致校验失败或重新下载。仅保留 `.part` 下载中目录整目录跳过与 `.strm` 不删不改。</div>
     <div class="row"><button class="btn" data-clean="dry">预览</button><button class="btn danger" id="cleanRun" data-clean="run">执行整理</button><button class="btn" id="check">体检</button><button class="btn" id="net">网络自检</button></div>
   </div>
 </section>
@@ -631,13 +631,12 @@ $$("[data-clean]").forEach(function(b){
     var root = cleanJobRoot();
     if (!root) { toast("先选择要整理的文件夹", true); return; }
     if (mode === "dry"){
-      return startJob({kind:"clean", mode:"dry", root:root, pt_guard:true});
+      return startJob({kind:"clean", mode:"dry", root:root});
     }
     openRisk("确认执行整理",
-      "将整理：" + root + "\n会删除、移动、重命名文件，删除后不可恢复。带 @GROUP 做种文件的目录会自动跳过。",
+      "将整理：" + root + "\n会删除广告小视频与垃圾文件、重命名去域名前缀，删除后不可恢复。PT/做种保护已关闭，做种目录内的广告文件同样会被删除（可能导致种子校验缺文件或重新下载）。仍跳过 .part 下载中目录并保护 .strm。",
       function(){
-        startJob({kind:"clean", mode:"run", root:root,
-                  pt_guard:true, confirm:"CLEAN"});
+        startJob({kind:"clean", mode:"run", root:root, confirm:"CLEAN"});
       }, "CLEAN");
   };
 });
@@ -791,8 +790,8 @@ function defaultLlmBase(){
   return "http://" + h + ":3065/v1";
 }
 var TRANSLATE_PRESETS = {
-  "local-glm": {provider:"llm", base:defaultLlmBase(), model:"GLM-5.3-Flash", max:1600, temp:0.7},
-  "local-ds":  {provider:"llm", base:defaultLlmBase(), model:"DeepSeek-V4-Pro", max:1600, temp:0.7},
+  "local-glm": {provider:"llm", base:defaultLlmBase(), model:"glm-5.3-flash", max:1600, temp:0.7},
+  "local-ds":  {provider:"llm", base:defaultLlmBase(), model:"deepseek-v4.1-flash", max:1600, temp:0.3},
   "opencode":  {provider:"llm", base:"https://opencode.ai/zen/go/v1", model:"deepseek-v4-pro", max:1600, temp:0.7},
   "bing":      {provider:"bing", base:"", model:"", max:1600, temp:0.0}
 };
@@ -807,8 +806,8 @@ function applyTranslatePreset(k){
 }
 function presetKeyFor(provider, model){
   if (provider === "bing") return "bing";
-  if (model === "GLM-5.3-Flash") return "local-glm";
-  if (model === "DeepSeek-V4-Pro") return "local-ds";
+  if (model === "glm-5.3-flash" || model === "GLM-5.3-Flash") return "local-glm";
+  if (model === "deepseek-v4.1-flash") return "local-ds";
   if (model === "deepseek-v4-pro") return "opencode";
   return "custom";
 }
@@ -840,7 +839,7 @@ function fillSettings(){
   $("cfgPlotZh").checked = !!j.plot_zh;
   if (!S.translateEditing){
     $("cfgTranslateProvider").value = j.translate_provider || "auto";
-    $("cfgTranslateModel").value = j.translate_model || "GLM-5.3-Flash";
+    $("cfgTranslateModel").value = j.translate_model || "deepseek-v4.1-flash";
     $("cfgTranslateBase").value = j.translate_api_base || "";
     $("cfgTranslateMaxTokens").value = j.translate_max_tokens || 1600;
     $("cfgTranslateTemp").value = j.translate_temperature == null ? 0 : j.translate_temperature;
@@ -913,7 +912,7 @@ function configPayload(){
       retries: parseInt($("cfgRetries").value || "1", 10),
       plot_zh: $("cfgPlotZh").checked,
       translate_provider: $("cfgTranslateProvider").value || "auto",
-      translate_model: $("cfgTranslateModel").value.trim() || "GLM-5.3-Flash",
+      translate_model: $("cfgTranslateModel").value.trim() || "deepseek-v4.1-flash",
       translate_api_base: $("cfgTranslateBase").value.trim(),
       translate_max_tokens: parseInt($("cfgTranslateMaxTokens").value || "1600", 10),
       translate_temperature: parseFloat($("cfgTranslateTemp").value || "0"),
@@ -1162,7 +1161,7 @@ $("saveCopy").onclick = function(){ $("saveCfg").click(); };
 $("cfgPlotZh").addEventListener("change", function(){ S.translateEditing = true; $("saveCfg").click(); });
 $("llmRecommend").onclick = function(){
   S.translateEditing = true;
-  applyTranslatePreset("local-glm");
+  applyTranslatePreset("local-ds");
   $("saveCfg").click();
   toast("已切换到推荐配置");
 };

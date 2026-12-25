@@ -130,13 +130,23 @@ class CoverSyncHookTest(unittest.TestCase):
 
     def test_failed_or_other_kind_skips(self):
         import img_cache_sync
-        for kind, status in (("jav", "failed"), ("jav", "stopped"),
+        for kind, status in (("jav", "stopped"),
                              ("net", "success"), ("clean", "success"),
                              ("check", "success")):
             j = self._job(kind=kind, status=status)
             with mock.patch.object(img_cache_sync, "sync_covers") as sc:
                 j._after_success()
             self.assertEqual(sc.call_count, 0, "%s/%s" % (kind, status))
+
+    def test_partial_failed_jav_still_syncs_cover_keeps_failed_status(self):
+        import img_cache_sync
+        j = self._job(kind="jav", status="failed")
+        with mock.patch.object(a, "load_conf", return_value={"fnos": {"enabled": False}}), \
+             mock.patch.object(img_cache_sync, "sync_covers",
+                               return_value=(True, ["[封面缓存] INFO ok"])) as sc:
+            j._after_success()
+        self.assertEqual(sc.call_count, 1)
+        self.assertEqual(j.status, "failed")
 
     def test_empty_root_skips(self):
         j = self._job(meta={"root": ""})

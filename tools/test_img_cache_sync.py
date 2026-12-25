@@ -29,11 +29,26 @@ class CoversTest(unittest.TestCase):
     def test_scan_poster_files(self):
         d = tempfile.mkdtemp(prefix="xieyin-cov-")
         os.makedirs(os.path.join(d, "A"))
+        v1 = os.path.join(d, "A", "AAA-001.mp4")
+        v2 = os.path.join(d, "BBB-002.mp4")
+        open(v1, "wb").write(b"v")
+        open(v2, "wb").write(b"v")
         open(os.path.join(d, "A", "AAA-001-poster.jpg"), "wb").write(b"x")
         open(os.path.join(d, "BBB-002-poster.jpg"), "wb").write(b"y")
+        # 没有同名视频的孤儿海报不参与匹配
+        open(os.path.join(d, "ORPHAN-1-poster.jpg"), "wb").write(b"z")
         open(os.path.join(d, "A", "AAA-001-poster.nfo"), "w").write("z")
         got = s._covers(d)
-        self.assertEqual(sorted(got), ["AAA-001", "BBB-002"])
+        self.assertEqual(sorted(got), sorted([os.path.abspath(v1), os.path.abspath(v2)]))
+
+    def test_same_stem_in_different_dirs_not_collapsed(self):
+        d = tempfile.mkdtemp(prefix="xieyin-cov-")
+        for sub in ("A", "B"):
+            f = os.path.join(d, sub)
+            os.makedirs(f)
+            open(os.path.join(f, "SAME-1.mp4"), "wb").write(b"v")
+            open(os.path.join(f, "SAME-1-poster.jpg"), "wb").write(sub.encode())
+        self.assertEqual(len(s._covers(d)), 2)
 
 
 class FakeClient:
@@ -67,12 +82,14 @@ class SyncFlowTest(unittest.TestCase):
         os.makedirs(self.imgroot)
         self.cover = os.path.join(self.tmp, "AAA-001-poster.jpg")
         open(self.cover, "wb").write(b"\xff\xd8\xff" + b"x" * 500)
-        self.mp = {"AAA-001": {"item_guid": "IG", "posters": "/35/12/poster-old.webp",
+        self.vkey = os.path.abspath(os.path.join(self.tmp, "AAA-001.mp4"))
+        self.covers = {self.vkey: self.cover}
+        self.mp = {self.vkey: {"item_guid": "IG", "posters": "/35/12/poster-old.webp",
                                "cache_file": "", "img_root": self.imgroot}}
 
     def _run(self, client, mp=None, covers=None):
         with mock.patch.object(s, "_mapping", return_value=mp if mp is not None else self.mp), \
-             mock.patch.object(s, "_covers", return_value=covers if covers is not None else {"AAA-001": self.cover}), \
+             mock.patch.object(s, "_covers", return_value=covers if covers is not None else self.covers), \
              mock.patch.object(s.mdb, "_pick_client", return_value=client):
             return s.sync_covers(self.tmp, data_dir=self.tmp)
 
@@ -98,7 +115,7 @@ class SyncFlowTest(unittest.TestCase):
     def test_idempotent_when_same_md5(self):
         import json as js
         h = hashlib.md5(open(self.cover, "rb").read()).hexdigest()
-        mp = {"AAA-001": {**self.mp["AAA-001"],
+        mp = {self.vkey: {**self.mp[self.vkey],
                           "posters": "/7c/10/upload_poster_existing.webp"}}
         with open(os.path.join(self.tmp, "cover_sync.json"), "w", encoding="utf-8") as f:
             js.dump({"IG": {"stem": "AAA-001", "md5": h,
@@ -112,7 +129,7 @@ class SyncFlowTest(unittest.TestCase):
     def test_reupload_when_local_cover_changed(self):
         """重刮换了封面（md5 变）→ 即使 posters 已是 upload_ 也要重传。"""
         import json as js
-        mp = {"AAA-001": {**self.mp["AAA-001"],
+        mp = {self.vkey: {**self.mp[self.vkey],
                           "posters": "/7c/10/upload_poster_existing.webp"}}
         with open(os.path.join(self.tmp, "cover_sync.json"), "w", encoding="utf-8") as f:
             js.dump({"IG": {"stem": "AAA-001", "md5": "0" * 32,
@@ -136,7 +153,7 @@ class SyncFlowTest(unittest.TestCase):
 
     def test_no_token_skips_safely(self):
         with mock.patch.object(s, "_mapping", return_value=self.mp), \
-             mock.patch.object(s, "_covers", return_value={"AAA-001": self.cover}), \
+             mock.patch.object(s, "_covers", return_value=self.covers), \
              mock.patch.object(s.mdb, "_pick_client", return_value=None):
             ok, lines = s.sync_covers(self.tmp, data_dir=self.tmp)
         self.assertTrue(ok)

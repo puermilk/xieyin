@@ -24,6 +24,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import actor_names as an
 import actor_photo_sources as aps
+import media_ext
 import jav_scrape as j
 import mbd_rebuild as m
 
@@ -49,7 +50,7 @@ def nfo_actor_names(root: str) -> set:
     for dp, dns, fns in os.walk(root):
         dns[:] = [d for d in dns if d != "#recycle"]
         for f in fns:
-            if not f.lower().endswith(".nfo"):
+            if not f.lower().endswith(".nfo") or media_ext.is_ad_name(f):
                 continue
             try:
                 text = open(os.path.join(dp, f), encoding="utf-8-sig", errors="replace").read()

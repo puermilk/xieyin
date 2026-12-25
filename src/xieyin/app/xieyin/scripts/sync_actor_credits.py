@@ -37,9 +37,9 @@ def _mapping(con: sqlite3.Connection) -> dict:
     for r in con.execute(
             "select im.path vpath, i.guid iguid from item_media im "
             "join item i on i.guid=im.item_guid"):
-        stem = os.path.splitext(os.path.basename(str(r["vpath"] or "")))[0]
-        if stem:
-            out[stem] = str(r["iguid"] or "")
+        vp = os.path.normpath(os.path.abspath(str(r["vpath"] or "")))
+        if vp:
+            out[vp] = str(r["iguid"] or "")
     return out
 
 
@@ -53,13 +53,20 @@ def _find_person(con: sqlite3.Connection, name: str):
 def _make_person(con: sqlite3.Connection, name: str) -> str:
     guid = uuid.uuid4().hex
     now = int(time.time())
-    con.execute(
-        "insert into person(guid,trim_id,imdb_id,tmdb_id,lan,pinyin,name,original_name,"
-        "also_know_as,biography,know_for_department,images,profile_path,gender,"
-        "create_time,update_time) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (guid, "LOCAL_PERSON_" + guid, "", 0, "zh-CN",
-         json.dumps({name: [name]}, ensure_ascii=False), name, name, "", "", "",
-         None, "", None, now, now))
+    row = {
+        "guid": guid, "trim_id": "LOCAL_PERSON_" + guid, "imdb_id": "", "tmdb_id": 0,
+        "lan": "zh-CN", "pinyin": json.dumps({name: [name]}, ensure_ascii=False),
+        "name": name, "original_name": name, "also_know_as": "", "biography": "",
+        "know_for_department": "", "profile_path": "", "create_time": now, "update_time": now,
+        # 旧版飞牛列（新版本已删除，按实际表结构动态裁剪）
+        "images": None, "gender": None,
+    }
+    avail = {str(r[1]) for r in con.execute("pragma table_info(person)")}
+    keys = [k for k in row if k in avail]
+    col_sql = ",".join('"%s"' % k for k in keys)
+    ph = ",".join("?" for _ in keys)
+    con.execute("insert into person(%s) values(%s)" % (col_sql, ph),
+                [row[k] for k in keys])
     return guid
 
 
@@ -82,7 +89,7 @@ def main() -> int:
     for dp, dns, fns in os.walk(args.root):
         dns[:] = [d for d in dns if d not in ("#recycle", "_actors")]
         for f in sorted(fns):
-            if f.lower().endswith(".nfo"):
+            if f.lower().endswith(".nfo") and not media_ext.is_ad_name(f):
                 nfos.append(os.path.join(dp, f))
     if args.limit:
         nfos = nfos[:args.limit]
@@ -108,15 +115,11 @@ def main() -> int:
     con.row_factory = sqlite3.Row
     linked = new_person = 0
     for nfo in nfos:
-        folder = os.path.dirname(nfo)
-        try:
-            videos = [f for f in os.listdir(folder) if media_ext.is_video(f)]
-        except OSError:
+        vpath = media_ext.video_for_nfo(nfo)
+        if not vpath or media_ext.is_ad_name(os.path.basename(vpath)):
+            print("SKIP 无同名正片或广告视频:", nfo)
             continue
-        if not videos:
-            continue
-        stem = os.path.splitext(videos[0])[0]
-        item_guid = mapping.get(stem)
+        item_guid = mapping.get(os.path.normpath(os.path.abspath(vpath)))
         if not item_guid:
             print("SKIP 无飞牛条目:", nfo)
             continue
@@ -144,7 +147,7 @@ def main() -> int:
             order = con.execute(
                 "select coalesce(max(\"order\"),0)+1 from item_person "
                 "where item_guid=? and job='Actor'", (item_guid,)).fetchone()[0]
-            print("LINK %s  %s -> %s" % (os.path.basename(folder), name, pg))
+            print("LINK %s  %s -> %s" % (os.path.basename(os.path.dirname(nfo)), name, pg))
             linked += 1
             if args.write:
                 con.execute(

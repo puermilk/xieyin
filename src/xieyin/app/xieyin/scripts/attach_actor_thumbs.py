@@ -22,6 +22,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import actor_names as an
+import media_ext
 
 IMG_ROOTS = tuple(
     sorted(glob.glob("/vol*/@appmeta/trim.media/img"))
@@ -154,7 +155,7 @@ def main() -> int:
     for dp, dns, fns in os.walk(args.root):
         dns[:] = [d for d in dns if d not in ("#recycle", "_actors")]
         for f in sorted(fns):
-            if not f.lower().endswith(".nfo"):
+            if not f.lower().endswith(".nfo") or media_ext.is_ad_name(f):
                 continue
             p = os.path.join(dp, f)
             if args.only and args.only.lower() not in p.lower():

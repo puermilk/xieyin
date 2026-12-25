@@ -24,27 +24,6 @@ def folder(path, names, mtime=NOW - 3600):
     return {"path": path, "names": names, "mtimes": [mtime] * len(names)}
 
 
-class PTDetectTest(unittest.TestCase):
-    def test_release_group(self):
-        self.assertTrue(a.is_pt_name("Movie.2024.1080p@GROUP.mkv"))
-
-    def test_release_group_dir(self):
-        self.assertTrue(a.is_pt_name("Movie.2024.1080p@GROUP"))
-
-    def test_group_with_suffix(self):
-        self.assertTrue(a.is_pt_name("Movie.2024@GROUP-10bit.mkv"))
-
-    def test_domain_prefix_not_pt(self):
-        self.assertFalse(a.is_pt_name("example.com@ABC-123.mp4"))
-
-    def test_plain_not_pt(self):
-        self.assertFalse(a.is_pt_name("ABC-123.mkv"))
-
-    def test_folder_torrent(self):
-        self.assertTrue(a.is_pt_folder("x", ["a.torrent", "b.mkv"]))
-
-
-
 class FnosTaskNameTest(unittest.TestCase):
     def test_plain_name(self):
         self.assertEqual(a.resolve_task_name("ROE-571-C", ""), "ROE-571-C")
@@ -77,33 +56,29 @@ class StabilityTest(unittest.TestCase):
 
 class PickTargetsTest(unittest.TestCase):
     def test_new_folder_needs_scrape(self):
-        got = a.pick_targets([folder("/m/a", ["a.mkv", "b.jpg"])], NOW, 10, True)
+        got = a.pick_targets([folder("/m/a", ["a.mkv", "b.jpg"])], NOW, 10)
         self.assertEqual(got, ["/m/a"])
 
     def test_folder_with_nfo_skipped(self):
-        got = a.pick_targets([folder("/m/a", ["a.mkv", "a.nfo"])], NOW, 10, True)
+        got = a.pick_targets([folder("/m/a", ["a.mkv", "a.nfo"])], NOW, 10)
         self.assertEqual(got, [])
 
     def test_no_video_skipped(self):
-        got = a.pick_targets([folder("/m/a", ["a.nfo", "b.jpg"])], NOW, 10, True)
+        got = a.pick_targets([folder("/m/a", ["a.nfo", "b.jpg"])], NOW, 10)
         self.assertEqual(got, [])
 
     def test_unstable_skipped(self):
         f = folder("/m/a", ["a.mkv"])
         f["mtimes"] = [NOW - 30]
-        self.assertEqual(a.pick_targets([f], NOW, 10, True), [])
+        self.assertEqual(a.pick_targets([f], NOW, 10), [])
 
-    def test_pt_skipped_when_guard_on(self):
-        f = folder("/m/a", ["Movie.2024@GROUP.mkv"])
-        self.assertEqual(a.pick_targets([f], NOW, 10, True), [])
-
-    def test_pt_allowed_when_guard_off(self):
-        f = folder("/m/a", ["Movie.2024@GROUP.mkv"])
-        self.assertEqual(a.pick_targets([f], NOW, 10, False), ["/m/a"])
+    def test_group_name_and_torrent_never_skip(self):
+        f = folder("/m/a", ["Movie.2024@GROUP.mkv", "a.torrent"])
+        self.assertEqual(a.pick_targets([f], NOW, 10), ["/m/a"])
 
     def test_recycle_skipped(self):
         f = folder("/m/#recycle/x", ["a.mkv"])
-        self.assertEqual(a.pick_targets([f], NOW, 10, False), [])
+        self.assertEqual(a.pick_targets([f], NOW, 10), [])
 
     def test_mixed_batch(self):
         fs = [
@@ -111,7 +86,7 @@ class PickTargetsTest(unittest.TestCase):
             folder("/m/hasnfo", ["a.mkv", "a.nfo"]),
             folder("/m/pt", ["x@G.mkv"]),
         ]
-        self.assertEqual(a.pick_targets(fs, NOW, 10, True), ["/m/ok"])
+        self.assertEqual(a.pick_targets(fs, NOW, 10), ["/m/ok", "/m/pt"])
 
 
 class QbitTest(unittest.TestCase):

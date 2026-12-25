@@ -11,7 +11,7 @@
 
 两个保险（都可配）：
   稳定期       文件 mtime 早于 N 分钟才刮，避免误刮下到一半的文件
-  PT 保护      检测到 @GROUP / *.torrent 的目录跳过；网页里可关掉这层保护
+  PT 保护      已取消（@GROUP / *.torrent 目录不做 PT 跳过）
 
 纯函数集中在文件上半部分，IO 放在下半部分，方便单测。
 """
@@ -68,48 +68,16 @@ def has_nfo(names) -> bool:
     return any(n.lower().endswith(".nfo") for n in names)
 
 
-def is_domain_prefix(pre: str) -> bool:
-    """只认 example.com / www.example.net 这类真域名，避免把 Movie.BluRay 当域名。"""
-    if len(pre) > 40:
-        return False
-    return bool(re.fullmatch(
-        r"([A-Za-z0-9-]+\.)+(com|net|org|cc|tv|me|xyz|top|vip|info|club|site|online|cn|io|co)",
-        pre))
-
-
-def is_pt_name(name: str) -> bool:
-    """PT 发布名：xxx@GROUP / xxx@GROUP-10bit（@ 在名字末尾，忽略扩展名）。
-
-    域名前缀形式 example.com@ABC-123.mp4 不算 PT。与 clean_qh.sh 保持同一套规则。
-    只有干净的短后缀才当扩展名剥离，避免把 Movie.2024.1080p@GROUP 的 @GROUP 吃掉。
-    """
-    base = os.path.basename(name)
-    ext = os.path.splitext(base)[1]
-    stem = base[:-len(ext)] if ext and re.fullmatch(r"\.[A-Za-z0-9]{1,5}", ext) else base
-    if "@" not in stem:
-        return False
-    if is_domain_prefix(stem.split("@")[0]):
-        return False
-    return bool(re.search(r"@[A-Za-z][A-Za-z0-9_-]{0,19}$", stem))
-
-
-def is_pt_folder(path: str, names) -> bool:
-    if any(is_pt_name(n) for n in names):
-        return True
-    return any(n.lower().endswith(".torrent") for n in names)
-
-
 def is_stable(mtime: float, now: float, settle_minutes: int) -> bool:
     """文件是否过了「稳定期」（早于 N 分钟），用于跳过下到一半的文件。"""
     return (now - mtime) >= settle_minutes * 60
 
 
-def pick_targets(folders, now: float, settle_minutes: int, skip_pt: bool) -> list:
-    """从候选文件夹里挑出真正要刮的。
+def pick_targets(folders, now: float, settle_minutes: int) -> list:
+    """从候选文件夹里挑出真正要刮的（无 PT 保护，`@GROUP`/`.torrent` 不影响）。
 
     folders: [{"path": str, "names": [str], "mtimes": [float]}]
-    规则：有视频、没有 nfo、所有视频都过了稳定期、不在 #recycle、PT 保护未命中。
-    返回路径列表。
+    规则：有视频、没有 nfo、所有视频都过了稳定期、不在 #recycle。
     """
     out = []
     for f in folders:
@@ -121,8 +89,6 @@ def pick_targets(folders, now: float, settle_minutes: int, skip_pt: bool) -> lis
             continue
         mtimes = f.get("mtimes", [])
         if mtimes and not all(is_stable(m, now, settle_minutes) for m in mtimes):
-            continue
-        if skip_pt and is_pt_folder(path, names):
             continue
         out.append(path)
     return out
@@ -297,8 +263,7 @@ class AutoWatcher:
         folders = list_scan_folders(root)
         targets = pick_targets(
             folders, now,
-            int(conf.get("settle_minutes", 10)),
-            False)                 # 1.8.0：已移除 PT 保护，做种目录照常刮削
+            int(conf.get("settle_minutes", 10)))
         self.last_scan = {"at": now, "found": len(targets), "root": root}
         if not targets:
             self.log("自动扫描：没有待刮目录")
@@ -477,7 +442,7 @@ class AutoWatcher:
             names = os.listdir(p)
             folders.append({"path": p, "names": names,
                             "mtimes": [_safe_mtime(os.path.join(p, n)) for n in names]})
-        targets = pick_targets(folders, now, settle, False)  # 1.8.0：无 PT 保护
+        targets = pick_targets(folders, now, settle)
         if not targets:
             self.log("qBittorrent：新完成 %d 个，但无需刮削（已刮 / 未稳定）"
                      % len(completed))

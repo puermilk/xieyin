@@ -24,13 +24,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import actor_names as an
 import jav_scrape as j
 import translate_zh as t
+import media_ext  # noqa: E402
 
 # 这个脚本本身就是翻译任务，不依赖网页里的 plot_zh 开关
 os.environ["XIEYIN_PLOT_ZH"] = "1"
 
 KANA_RE = re.compile(r"[\u3040-\u30ff]")
-AD_NAME_RE = re.compile(
-    r"直播|情報|情报|最新|地址|网址|網址|聚合|福利|广告|廣告|获取|獲取|社区|社區|下载|下載|永久|备用|備用|发布|發布")
 # 与 translate_zh 的重试下限一致；低于此值才补译，避免 100~119 字的文案每次刮削都重跑。
 MIN_PLOT_CHARS = getattr(t, "MIN_PLOT_CHARS_RETRY", 100)
 
@@ -97,6 +96,7 @@ def retranslate(path: str, write: bool, force: bool, fill: bool = False) -> str:
         bad = (not cur_title or not cur_plot
                or KANA_RE.search(cur_title) or KANA_RE.search(cur_plot)
                or body_len < MIN_PLOT_CHARS
+               or t.llm_refused(cur_title)
                or t.META_LEAK_RE.search(cur_plot)
                or t.PLOT_REFUSAL_RE.search(cur_plot))
         if not bad:
@@ -167,7 +167,7 @@ def main() -> int:
         dns[:] = [d for d in dns if d != "#recycle"]
         for f in sorted(fns):
             if f.lower().endswith(".nfo"):
-                if AD_NAME_RE.search(re.sub(r"\s", "", f)):
+                if media_ext.is_ad_name(f):
                     continue
                 files.append(os.path.join(dp, f))
     if args.only:

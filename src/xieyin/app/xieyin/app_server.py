@@ -37,7 +37,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
-VERSION = "2.1.5"
+VERSION = "2.1.8"
 GATEWAY_PREFIX = "/app/xieyin"
 APP_DIR = os.path.dirname(os.path.realpath(__file__))
 DATA_DIR = os.environ.get("XIEYIN_DATA") or os.path.join(APP_DIR, "data")
@@ -65,7 +65,7 @@ DEFAULT_CONF = {
     # engine: race=国内直连多源竞速（默认） / legacy=原 JavBus 通道
     "jav": {"via": "auto", "recursive": True, "engine": "race",
             "preflight_ttl": 600, "plot_zh": True,
-            "translate_provider": "auto", "translate_model": "GLM-5.3-Flash",
+            "translate_provider": "auto", "translate_model": "deepseek-v4.1-flash",
             "translate_api_base": "", "translate_max_tokens": 1600,
             "translate_temperature": 0.7,
             "actor_sync": False,
@@ -91,7 +91,6 @@ DEFAULT_CONF = {
         "qbit_password": "",
         "qbit_poll_seconds": 45,
         "settle_minutes": 10,      # 稳定期：文件早于 N 分钟才刮
-        "skip_pt": False,          # 1.8.0 起无 PT 保护：该值不再生效，保留仅为兼容旧配置
         "no_images": False,
         "plot_zh": True,        # 自动刮削：标题/简介翻译
         "actor_sync": False,    # 自动刮削：演员整理/补头像/回写 NFO
@@ -131,6 +130,10 @@ def load_conf() -> dict:
         pass
     except Exception as e:
         log(f"配置读取失败，使用默认值: {e}")
+    # PT 保护功能已移除：清理掉历史配置里的残留字段，避免前端/旧配置再次带出
+    conf.pop("skip_pt", None)
+    conf.get("auto", {}).pop("skip_pt", None)
+    conf.pop("pt_guard", None)
     if not conf.get("media_root"):
         conf["media_root"] = detect_default_root()
     # 2.0.3 迁移：老配置升级后默认开启翻译，只迁移一次；用户之后仍可手动关闭
@@ -145,6 +148,9 @@ def load_conf() -> dict:
 
 
 def save_conf(conf: dict) -> None:
+    conf.pop("skip_pt", None)
+    conf.get("auto", {}).pop("skip_pt", None)
+    conf.pop("pt_guard", None)
     os.makedirs(DATA_DIR, exist_ok=True)
     tmp = CONF_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -299,27 +305,47 @@ class Job:
 
     # -- 完成后 -------------------------------------------------------
     def _after_success(self) -> None:
-        """1.8.2：刮削成功后把封面经飞牛影视官方图片接口同步进去（不删库）。
+        """刮削/清理收尾：补译、演员整理、飞牛标题简介同步、封面上传。
 
-        走 POST /image/temp/upload 上传封面（飞牛自行校验/转 webp/生成缩略图），
-        再用官方 getEditDetail/saveEditDetail 把 posters 指向返回的 hash_path；
-        飞牛随即把图从 temp 移到正式目录并删除旧截图封面，约 5 秒生效。
-        删库重建（mbd_rebuild）降级为手动兜底，不再自动触发。
-        任何失败只写 WARN，不影响已成功的刮削任务与产物。
+        1) 仅 dry / stopped / 非刮削清理类型直接跳过；刮削部分条目失败（status=failed）
+           仍执行收尾，让已产出的 NFO 与本地海报正常进飞牛，任务最终仍保持 failed。
+        2) 整个收尾阶段保持 running（尤其封面全部传完后才恢复终态），不再提前显示
+           success 导致前端停止轮询或重启把后台封面同步杀掉。
+        3) 封面同步失败只写 WARN；清理任务若飞牛标题简介同步失败则任务标为 failed。
         """
         meta = self.meta or {}
         root = str(meta.get("root") or "")
-        if meta.get("dry") or not root or self.status != "success":
+        if meta.get("dry") or not root or self.status not in ("success", "failed"):
             return
-        # 文件整理会改名/删除视频：成功后先触发飞牛扫描，再同步标题/简介
+        final_status = self.status
+
         if self.kind == "clean":
-            if str(meta.get("mode") or "") == "run":
-                self.status = "running"
-                try:
-                    self._sync_fnos_meta(root, scan=True)
-                finally:
-                    self.status = "success"
+            if str(meta.get("mode") or "") != "run":
+                return
+            meta_rc = 0
+            self.status = "running"
+            try:
+                if self._fnos_meta_enabled():
+                    meta_rc = self._sync_fnos_meta(root, scan=True)
+                    if meta_rc != 0:
+                        self.append("[飞牛] ERROR 清理后同步飞牛影视失败（rc=%d）" % meta_rc)
+                else:
+                    self.append("[飞牛] 已按飞牛同步设置跳过标题/简介写入")
+                fn = load_conf().get("fnos") or {}
+                if fn.get("enabled", True) and str((self.env or {}).get("XIEYIN_FNOS_SYNC") or "") != "0":
+                    try:
+                        import img_cache_sync
+                        ok, lines = img_cache_sync.sync_covers(root, data_dir=DATA_DIR)
+                        for line in lines:
+                            self.append(line)
+                        if not ok:
+                            self.append("[封面缓存] WARN 清理后部分封面未同步")
+                    except Exception as e:
+                        self.append("[封面缓存] WARN 清理后封面同步跳过：%s" % e)
+            finally:
+                self.status = "failed" if (meta_rc != 0 or final_status == "failed") else "success"
             return
+
         if self.kind not in ("jav", "tmdb"):
             return
         only = str(meta.get("only") or "").strip()
@@ -327,51 +353,35 @@ class Job:
         # 自动任务只传 dirs（本次实际刮削目录），封面/翻译/演员/飞牛都必须用它；
         # 用全局 media_root 会扫错库，日志显示“已一致”但新封面从未上传。
         scopes = dirs or [root]
-        # 刮削完成后补译已有 NFO 的标题/简介（只补缺，不重复跑完整翻译）
-        if (self.kind == "jav"
-                and str((self.env or {}).get("XIEYIN_PLOT_ZH") or "") == "1"):
-            # 同步期间保持 running，前端才会继续轮询补译日志；完成后恢复 success
-            self.status = "running"
-            try:
+        self.status = "running"
+        try:
+            if (self.kind == "jav"
+                    and str((self.env or {}).get("XIEYIN_PLOT_ZH") or "") == "1"):
                 for scope in scopes:
                     self._sync_translations(scope, only=only if not dirs else "")
-            finally:
-                self.status = "success"
-        # 工作台/自动刮削勾选“演员整理”时：补头像/合并演员/回写 NFO
-        if (self.kind == "jav"
-                and str((self.env or {}).get("XIEYIN_ACTOR_SYNC") or "") == "1"):
-            self.status = "running"
-            try:
+            if (self.kind == "jav"
+                    and str((self.env or {}).get("XIEYIN_ACTOR_SYNC") or "") == "1"):
                 for scope in scopes:
                     self._sync_actors(scope)
-            finally:
-                self.status = "success"
-        # 把最终 NFO 标题/简介写入飞牛（官方 saveEditDetail，无需旧版 push 令牌）
-        fn = load_conf().get("fnos") or {}
-        fnos_override = str((self.env or {}).get("XIEYIN_FNOS_SYNC") or "")
-        if (fnos_override != "0" and fn.get("enabled", True)
-                and fn.get("sync_meta", True)):
-            self.status = "running"
-            try:
+            if self._fnos_meta_enabled():
                 for scope in scopes:
                     self._sync_fnos_meta(scope, scan=True)
-            finally:
-                self.status = "success"
-        # 封面同步放在飞牛扫描之后：新条目先入库，再上传封面。
-        # 每个 scope 都是本次真实刮削目录，避免扫到错误媒体库。
-        try:
-            import img_cache_sync
-            ok_all = True
-            for scope in scopes:
-                ok, lines = img_cache_sync.sync_covers(scope, data_dir=DATA_DIR)
-                for line in lines:
-                    self.append(line)
-                ok_all = ok_all and ok
-            if not ok_all:
-                self.append("[封面缓存] WARN 部分条目未同步；"
-                            "如需强制重建媒体库请手动执行 mbd_rebuild")
-        except Exception as e:
-            self.append("[封面缓存] WARN 封面缓存同步跳过：%s" % e)
+            # 封面同步放在飞牛扫描之后：新条目先入库，再上传封面。
+            try:
+                import img_cache_sync
+                ok_all = True
+                for scope in scopes:
+                    ok, lines = img_cache_sync.sync_covers(scope, data_dir=DATA_DIR)
+                    for line in lines:
+                        self.append(line)
+                    ok_all = ok_all and ok
+                if not ok_all:
+                    self.append("[封面缓存] WARN 部分条目未同步；"
+                                "如需强制重建媒体库请手动执行 mbd_rebuild")
+            except Exception as e:
+                self.append("[封面缓存] WARN 封面缓存同步跳过：%s" % e)
+        finally:
+            self.status = final_status
 
     def _sync_actors(self, root: str) -> None:
         script = os.path.join(SCRIPTS, "actor_sync_all.py")
@@ -394,10 +404,17 @@ class Job:
         except Exception as e:
             self.append("[演员] WARN 同步跳过：%s" % e)
 
-    def _sync_fnos_meta(self, root: str, scan: bool = True) -> None:
+    def _fnos_meta_enabled(self) -> bool:
+        fn = load_conf().get("fnos") or {}
+        fnos_override = str((self.env or {}).get("XIEYIN_FNOS_SYNC") or "")
+        return (fnos_override != "0" and bool(fn.get("enabled", True))
+                and bool(fn.get("sync_meta", True)))
+
+    def _sync_fnos_meta(self, root: str, scan: bool = True) -> int:
         script = os.path.join(SCRIPTS, "sync_fnos_meta.py")
         if not os.path.isfile(script) or not os.path.isdir(root):
-            return
+            self.append("[飞牛] WARN 同步脚本或目录不存在：%s" % root)
+            return 1
         self.append("[飞牛] 同步标题/简介%s ..." % ("（先扫描媒体库）" if scan else ""))
         env = os.environ.copy()
         env.update(self.env or {})
@@ -419,8 +436,10 @@ class Job:
                 self.append("[飞牛] " + line.rstrip())
             rc = p.wait()
             self.append("[飞牛] 完成 rc=%d" % rc)
+            return rc
         except Exception as e:
-            self.append("[飞牛] WARN 同步跳过：%s" % e)
+            self.append("[飞牛] WARN 同步失败：%s" % e)
+            return 1
 
     def _clean_scope(self, root: str) -> None:
         script = os.path.join(SCRIPTS, "clean_qh.sh")
@@ -430,7 +449,6 @@ class Job:
         env = os.environ.copy()
         env.update(self.env or {})
         env["XIEYIN_BASE"] = root
-        env.setdefault("XIEYIN_PT_GUARD", "1")
         env.setdefault("XIEYIN_KEEP_SIDECARS", "1")
         env.setdefault("XIEYIN_CLEAN_ORPHANS", "1")
         env.setdefault("PYTHONUNBUFFERED", "1")
@@ -513,8 +531,10 @@ class Job:
             elif rc == 0:
                 self.status = "success"
                 self._after_success()
-            elif self.kind == "clean" and rc == 2:
-                self.status = "blocked"      # PT 保护中止，不是故障
+            elif self.kind in ("jav", "tmdb") and not self.stopping:
+                # 部分条目刮削失败：仍收尾同步已成功条目的标题与封面，任务状态保持 failed
+                self.status = "failed"
+                self._after_success()
             else:
                 self.status = "failed"
         except Exception as e:
@@ -673,16 +693,13 @@ def build_job(data: dict) -> tuple[str, str, list[str], dict, dict]:
             raise ValueError("mode 只能是 dry 或 run")
         if mode == "run" and str(data.get("confirm") or "") != "CLEAN":
             raise ValueError("执行清理需要确认（confirm 必须是 CLEAN）")
-        pt_guard = bool(data.get("pt_guard", True))   # 做种目录守卫（防误删）保留
         env["XIEYIN_BASE"] = root
-        env["XIEYIN_PT_GUARD"] = "1" if pt_guard else "0"
+        env.pop("XIEYIN_PT_GUARD", None)
         env["XIEYIN_KEEP_SIDECARS"] = "1"
         title = "清理共享 · " + ("执行" if mode == "run" else "预览")
-        if pt_guard:
-            title += "（做种保护）"
         return ("clean", title,
                 ["bash", os.path.join(SCRIPTS, "clean_qh.sh"), mode], env,
-                {"root": root, "mode": mode, "pt_guard": pt_guard})
+                {"root": root, "mode": mode})
 
     if kind == "retranslate":
         write = bool(data.get("write"))
@@ -1132,7 +1149,7 @@ class Handler(BaseHTTPRequestHandler):
         data = self._read_json()
         conf = load_conf()
         auto = conf.setdefault("auto", {})
-        for key in ("enabled", "scan_enabled", "qbit_enabled", "fnos_download_enabled", "skip_pt", "no_images", "force", "force_images", "no_probe", "plot_zh", "actor_sync", "fnos_sync", "clean_enabled"):
+        for key in ("enabled", "scan_enabled", "qbit_enabled", "fnos_download_enabled", "no_images", "force", "force_images", "no_probe", "plot_zh", "actor_sync", "fnos_sync", "clean_enabled"):
             if key in data:
                 auto[key] = bool(data.get(key))
         for key in ("scan_interval_minutes", "qbit_poll_seconds", "fnos_download_poll_seconds", "settle_minutes"):

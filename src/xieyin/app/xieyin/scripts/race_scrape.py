@@ -364,7 +364,7 @@ def write_artifacts(d, folder: Path, video: Path, args, cover_bytes=None, cover_
         alias_folder = folder / "folder.jpg"
 
         def allowed(path, data_len):
-            """不存在→写；自己写坏的半截图→自愈；allow→覆盖；否则跳过（PT 保护）。"""
+            """不存在→写；自己写坏的半截图→自愈；allow→覆盖；否则跳过（保护既有图片）。"""
             if not path.exists():
                 return True
             cur = path.read_bytes()
@@ -409,7 +409,9 @@ def write_artifacts(d, folder: Path, video: Path, args, cover_bytes=None, cover_
                     full.write_bytes(fanart_bytes)
         # 1.7.4：别名只在单视频目录写——多视频/平铺目录里别名会互相覆盖
         nvid = sum(1 for x in folder.iterdir()
-                   if x.is_file() and j.media_ext.is_video(x.name))
+                   if x.is_file() and (j.media_ext.is_video(x.name)
+                                      or (x.name.lower().endswith(".part")
+                                          and j.media_ext.is_video(x.name[:-5]))))
         if nvid <= 1:
             for al in (alias_poster, alias_folder):
                 if allowed(al, len(poster_bytes or cover_bytes)) and poster.exists():

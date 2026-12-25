@@ -35,11 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mbd_rebuild as m  # noqa: E402
 import media_ext  # noqa: E402
-
-KANA_RE = re.compile(r"[\u3040-\u30ff]")
-AD_NAME_RE = re.compile(
-    r"直播|情報|情报|最新|地址|网址|網址|聚合|福利|广告|廣告|获取|獲取|社区|社區|"
-    r"下载|下載|永久|备用|備用|发布|發布")
+import translate_zh as t  # noqa: E402
 _BACKUPS: list[dict] = []
 
 
@@ -63,15 +59,7 @@ def read_nfo(path: str) -> dict:
 
 
 def video_for_nfo(nfo_path: str) -> str:
-    d = os.path.dirname(nfo_path)
-    stem = os.path.splitext(os.path.basename(nfo_path))[0]
-    for name in sorted(os.listdir(d)):
-        p = os.path.join(d, name)
-        if not os.path.isfile(p):
-            continue
-        if os.path.splitext(name)[0] == stem and media_ext.is_video(name):
-            return p
-    return ""
+    return media_ext.video_for_nfo(nfo_path)
 
 
 def db_path() -> str:
@@ -92,12 +80,16 @@ def item_guid_for_video(vpath: str) -> str:
         if row:
             con.close()
             return str(row[0])
-        # 改名后 scan 还没跑完：用同目录同 stem 的旧路径兜底
+        # 改名后 scan 还没跑完：只在同目录做精确 stem 比对，避免 LIKE 误配别的影片
         d = os.path.dirname(os.path.abspath(vpath))
         stem = os.path.splitext(os.path.basename(vpath))[0]
-        row = con.execute(
-            "select item_guid from item_media where dir=? and path like ? "
-            "order by update_time desc limit 1", (d, "%" + stem + "%")).fetchone()
+        row = None
+        for p, ig in con.execute(
+                "select path, item_guid from item_media where dir=? "
+                "order by update_time desc", (d,)).fetchall():
+            if os.path.splitext(os.path.basename(str(p or "")))[0] == stem:
+                row = (ig,)
+                break
         con.close()
         return str(row[0]) if row else ""
     except Exception:
@@ -120,13 +112,20 @@ def libs_for_root(client, root: str) -> list:
 
 
 def sync_one(client, nfo_path: str, write: bool) -> str:
+    if media_ext.is_ad_name(os.path.basename(nfo_path)):
+        return "SKIP 广告文件名"
     nfo = read_nfo(nfo_path)
     title, plot = nfo["title"], nfo["plot"]
     if not title:
         return "SKIP 无标题"
+    if t.llm_refused(title) or (plot and (t.PLOT_REFUSAL_RE.search(plot)
+                                          or t.LLM_REFUSAL_EXTRA_RE.search(plot))):
+        return "SKIP 标题/简介含模型拒答文案（不写入飞牛）"
     vpath = video_for_nfo(nfo_path)
     if not vpath:
         return "SKIP 无同名视频"
+    if media_ext.is_ad_name(os.path.basename(vpath)):
+        return "SKIP 广告视频（不写入飞牛）"
     guid = item_guid_for_video(vpath)
     if not guid:
         return "SKIP 飞牛未收录"
@@ -200,7 +199,7 @@ def main() -> int:
         for f in sorted(fns):
             if not f.lower().endswith(".nfo"):
                 continue
-            if AD_NAME_RE.search(re.sub(r"\s", "", f)):
+            if media_ext.is_ad_name(f):
                 continue
             files.append(os.path.join(dp, f))
     if args.only:
@@ -216,7 +215,7 @@ def main() -> int:
         except Exception as e:
             r = "ERR  %s" % e
         print("[%d/%d] %s  %s" % (i, len(files), os.path.relpath(p, root), r), flush=True)
-        if r.startswith("OK"):
+        if r.startswith(("OK", "DIFF")):
             ok += 1
         elif r.startswith(("SKIP", "SAME")):
             skip += 1

@@ -908,19 +908,33 @@ def collect_units(folders):
     * 每个视频一个单元（多分片 / 一目录多片各刮各的）
     * 番号优先取文件夹名，取不到回退视频文件名
       （根目录直接放视频、任意命名目录都要能刮）
-    * 样片/预告片（-sample / -trailer 结尾）不算正片
+    * 样片/预告片（-sample / -trailer 结尾）与广告引流视频不算正片
+    * 目录含 .part/.!qB/.aria2 时整目录跳过：正片未下完时不能把广告小视频
+      用文件夹番号刮成一部片
     """
     units = []
     for folder in folders:
-        if not folder.is_dir():
+        if not folder.is_dir() or media_ext.has_active_download(str(folder)):
             continue
         fcode = code_of(folder.name)
-        for v in sorted(folder.iterdir()):
-            if not (v.is_file() and media_ext.is_video(v.name)):
-                continue
-            if re.search(r"[-_. ](sample|trailer)$", v.stem, re.I):
-                continue
-            code = fcode or code_of(v.stem)   # 去掉扩展名再解析，KSBJ115C.mp4 才能命中
+        vids = [v for v in sorted(folder.iterdir())
+                if v.is_file() and media_ext.is_video(v.name)
+                and not re.search(r"[-_. ](sample|trailer)$", v.stem, re.I)
+                and not media_ext.is_ad_name(v.name)]
+        try:
+            max_sz = max((v.stat().st_size for v in vids), default=0)
+        except OSError:
+            max_sz = 0
+        for v in vids:
+            vcode = code_of(v.stem)
+            code = fcode or vcode   # 去掉扩展名再解析，KSBJ115C.mp4 才能命中
+            # 文件夹番号兜底时，远小于主视频的番外小视频（种子附带短片）不当正片刮
+            if not vcode and max_sz >= 100 * 1024 * 1024:
+                try:
+                    if v.stat().st_size * 5 < max_sz:
+                        continue
+                except OSError:
+                    continue
             if code:
                 units.append((folder, v, code))
     return units

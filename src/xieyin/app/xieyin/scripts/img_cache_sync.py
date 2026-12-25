@@ -62,8 +62,15 @@ def _any_img_root() -> str:
     return ""
 
 
+def _norm_vpath(p: str) -> str:
+    return os.path.normpath(os.path.abspath(str(p or "")))
+
+
 def _mapping() -> dict:
-    """只读 DB：video_stem -> {item_guid, posters, cache_file, img_root}"""
+    """只读 DB：视频绝对路径 -> {item_guid, posters, cache_file, img_root}。
+
+    必须按完整路径匹配：不同目录里同 stem 的视频（或种子广告片）不能互相顶封面。
+    """
     p = _db_path()
     if not p or not os.path.exists(p):
         return {}
@@ -97,23 +104,26 @@ def _mapping() -> dict:
                 break
         if not imgroot:
             imgroot = _any_img_root()
-        out[stem] = {"item_guid": str(r["iguid"] or ""),
-                     "posters": posters, "cache_file": cache,
-                     "img_root": imgroot}
+        out[_norm_vpath(vp)] = {"item_guid": str(r["iguid"] or ""),
+                                "posters": posters, "cache_file": cache,
+                                "img_root": imgroot}
     return out
 
 
 def _covers(root: str) -> dict:
-    """扫描刮削目录：<stem>-poster.jpg -> 视频 stem"""
+    """扫描刮削目录：<stem>-poster.jpg -> 同目录同名视频绝对路径。"""
+    import media_ext
     out = {}
     for dirpath, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d != "#recycle"]
+        dirs[:] = [d for d in dirs if d not in ("#recycle", "_actors")]
+        vids = {os.path.splitext(f)[0]: os.path.join(dirpath, f)
+                for f in files if media_ext.is_video(f)}
         for f in files:
             if not f.lower().endswith("-poster.jpg"):
                 continue
             stem = f[:-len("-poster.jpg")]
-            if stem:
-                out[stem] = os.path.join(dirpath, f)
+            if stem and stem in vids:
+                out[_norm_vpath(vids[stem])] = os.path.join(dirpath, f)
     return out
 
 
@@ -127,8 +137,12 @@ def _target_rel(old_posters: str, new_hash: str) -> str:
     return "%s/local_%s.jpg" % (sub, new_hash)
 
 
-def sync_covers(root: str, data_dir: str = "", log=None) -> tuple[bool, list[str]]:
-    """刮削完成后调用。返回 (是否全部成功, 日志行)。"""
+def sync_covers(root: str, data_dir: str = "", log=None,
+                backup: bool = True, only_vpaths=None) -> tuple[bool, list[str]]:
+    """刮削完成后调用。返回 (是否全部成功, 日志行)。
+
+    backup=False 时不落盘原 posters 备份；only_vpaths 只处理指定视频路径集合。
+    """
     lines: list[str] = []
 
     def emit(s: str) -> None:
@@ -146,6 +160,9 @@ def sync_covers(root: str, data_dir: str = "", log=None) -> tuple[bool, list[str
     mp = _mapping()
     covers = _covers(root)
     matched = [s for s in covers if s in mp]
+    if only_vpaths:
+        wanted = {_norm_vpath(p) for p in only_vpaths}
+        matched = [s for s in matched if s in wanted]
     if not mp or not covers:
         emit("[封面缓存] INFO 未找到飞牛影视条目映射或本地封面，跳过（不影响刮削）")
         return True, lines
@@ -169,9 +186,10 @@ def sync_covers(root: str, data_dir: str = "", log=None) -> tuple[bool, list[str
         state = {}
     backups = []
     ok_all, changed, skipped = True, 0, 0
-    for stem in matched:
-        info = mp[stem]
-        cover = covers[stem]
+    for vkey in matched:
+        info = mp[vkey]
+        cover = covers[vkey]
+        stem = os.path.splitext(os.path.basename(vkey))[0]
         try:
             old = str(info["posters"] or "")
             try:
@@ -225,7 +243,7 @@ def sync_covers(root: str, data_dir: str = "", log=None) -> tuple[bool, list[str
         except Exception as e:
             emit("[封面缓存] WARN 状态写入失败：%s" % str(e)[:80])
 
-    if backups:
+    if backups and backup:
         try:
             bd = os.path.join(data_dir, "img_cache_backups")
             os.makedirs(bd, exist_ok=True)

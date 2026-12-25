@@ -66,13 +66,13 @@ class EndToEndTest(unittest.TestCase):
     def test_strm_folder_needs_scrape(self):
         import auto_watch as a
         f = {"path": "/m/a", "names": ["a.strm"], "mtimes": [1.0]}
-        self.assertEqual(a.pick_targets([f], 1e9, 0, True), ["/m/a"])
+        self.assertEqual(a.pick_targets([f], 1e9, 0), ["/m/a"])
 
     def test_strm_folder_with_nfo_skipped(self):
         import auto_watch as a
         f = {"path": "/m/a", "names": ["a.strm", "a.nfo"]}
         f["mtimes"] = [1.0, 1.0]
-        self.assertEqual(a.pick_targets([f], 1e9, 0, True), [])
+        self.assertEqual(a.pick_targets([f], 1e9, 0), [])
 
 
 if __name__ == "__main__":

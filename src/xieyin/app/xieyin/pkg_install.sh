@@ -12,6 +12,10 @@ mkdir -p "$DIR/scripts" "$DIR/www" "$DIR/conf" "$DIR/data/logs"
 chmod 755 "$DIR" "$DIR/data" "$DIR/data/logs" 2>/dev/null
 
 # 1) 代码
+# 先清理已废弃的旧脚本与 pyc，避免老版本升级后目录里残留不再使用的代码
+for old in torrent_guard.py; do
+    rm -f "$DIR/scripts/$old" "$DIR/scripts/__pycache__/${old%.py}."*.pyc 2>/dev/null || true
+done
 install -m 0644 "$SRC/app_server.py" "$DIR/app_server.py"
 for f in "$SRC"/*.json; do
     [ -f "$f" ] && install -m 0644 "$f" "$DIR/$(basename "$f")"
